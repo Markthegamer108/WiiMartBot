@@ -55,7 +55,9 @@ mqpo=mysqlport
 - `/error <error_code>`: Get the error message linked with the specified error code.
 - `/solve <error_code>`: Get the saved fix steps for an error code.
 - `/edit-solve <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
+- `/remove-solve <error_code>`: Remove fix steps for an error code (requires staff role).
 - `/add-error-code <error_code> <message>`: Add a custom error code (requires staff role).
+- `/remove-error-code <error_code>`: Remove a custom error code and its fix steps (requires staff role).
 - `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
 - `/forceaddfc <user> <fc>`: Adds the users friendcode to the lists of friendcodes (requires Admin role).
 - `/getfc <user>`: Gets the friend code of the specified user.

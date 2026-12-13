@@ -141,3 +141,53 @@ def set_solution(code, solution, user_id):
                 )
 
     return True
+
+
+def remove_error_code(code):
+    code = str(code)
+
+    with closing(_connect()) as conn:
+        with conn:
+            row = conn.execute(
+                "SELECT 1 FROM custom_error_codes WHERE code = ?",
+                (code,),
+            ).fetchone()
+
+            if not row:
+                return "builtin" if code in error_codes else "not_found"
+
+            kept_fix = code in error_codes
+            if not kept_fix:
+                conn.execute(
+                    "DELETE FROM error_solutions WHERE code = ?",
+                    (code,),
+                )
+
+            conn.execute(
+                "DELETE FROM custom_error_codes WHERE code = ?",
+                (code,),
+            )
+
+            return "removed_kept_fix" if kept_fix else "removed"
+
+
+def remove_solution(code):
+    code = str(code)
+    if not code_exists(code):
+        return "not_found"
+
+    with closing(_connect()) as conn:
+        with conn:
+            row = conn.execute(
+                "SELECT 1 FROM error_solutions WHERE code = ?",
+                (code,),
+            ).fetchone()
+
+            if not row:
+                return "missing"
+
+            conn.execute(
+                "DELETE FROM error_solutions WHERE code = ?",
+                (code,),
+            )
+            return "removed"

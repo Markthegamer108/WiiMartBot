@@ -287,6 +287,56 @@ async def solve_cmd(ctx, errorcode: int):
     await ctx.send(f"{errorcode}: {solution}")
 
 
+@bot.hybrid_command(name="remove-error-code", description="Removes a custom error code and its fix steps")
+@is_staff()
+async def remove_error_code_cmd(ctx, errorcode: int):
+    await ctx.defer(ephemeral=True)
+
+    try:
+        result = error_store.remove_error_code(errorcode)
+    except sqlite3.Error as exc:
+        logging.error("Could not remove error code %s: %s", errorcode, exc)
+        await ctx.send("Could not remove the error code.", ephemeral=True)
+        return
+
+    if result == "builtin":
+        await ctx.send(
+            f"{errorcode} is a built-in error code. "
+            f"Use /remove-solve {errorcode} to remove its fix steps.",
+            ephemeral=True,
+        )
+    elif result == "not_found":
+        await ctx.send(f"{errorcode} is not a custom error code.", ephemeral=True)
+    elif result == "removed_kept_fix":
+        await ctx.send(
+            f"Removed custom error code {errorcode}. "
+            f"Its fix steps were kept because {errorcode} is built-in.",
+            ephemeral=True,
+        )
+    else:
+        await ctx.send(f"Removed error code {errorcode} and its fix steps.", ephemeral=True)
+
+
+@bot.hybrid_command(name="remove-solve", description="Removes fix steps for an error code")
+@is_staff()
+async def remove_solve_cmd(ctx, errorcode: int):
+    await ctx.defer(ephemeral=True)
+
+    try:
+        result = error_store.remove_solution(errorcode)
+    except sqlite3.Error as exc:
+        logging.error("Could not remove fix for %s: %s", errorcode, exc)
+        await ctx.send("Could not remove the fix steps.", ephemeral=True)
+        return
+
+    if result == "not_found":
+        await ctx.send(f"{errorcode}: Error code not found.", ephemeral=True)
+    elif result == "missing":
+        await ctx.send(f"No fix steps saved for {errorcode}.", ephemeral=True)
+    else:
+        await ctx.send(f"Removed fix steps for {errorcode}.", ephemeral=True)
+
+
 @bot.hybrid_command(name="addfc", description="Adds your Wii Friend code to the list of friend codes so that others can add you")
 async def addfc(ctx, fc: int):
     await ctx.defer(ephemeral=True)
