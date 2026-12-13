@@ -200,7 +200,7 @@ async def geterror(ctx, errorcode: int):
 
 @bot.hybrid_command(name="add-error-code", description="Adds an error code without editing errors.py")
 @is_staff()
-async def add_error_code_cmd(ctx, errorcode: int, message: str):
+async def add_error_code_cmd(ctx, errorcode: int, *, message: str):
     await ctx.defer(ephemeral=True)
     message = message.strip()
 
@@ -233,7 +233,7 @@ async def add_error_code_cmd(ctx, errorcode: int, message: str):
 
 @bot.hybrid_command(name="edit-solve", description="Adds or updates fix steps for an error code")
 @is_staff()
-async def edit_solve_cmd(ctx, errorcode: int, fix: str):
+async def edit_solve_cmd(ctx, errorcode: int, *, fix: str):
     await ctx.defer(ephemeral=True)
     fix = fix.strip()
 
