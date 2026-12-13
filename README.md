@@ -7,9 +7,11 @@ This is a Discord bot built using the `discord.py` library that provides functio
 ## Features
 
 - Query error messages based on error codes.
+- Look up fix steps for an error code.
+- Add custom error codes and edit fix steps at runtime.
 - Set and unset the bot's status.
 - Check the status of a service.
-- Uses SQLite for storing error codes and messages.
+- Uses SQLite for custom error codes and fix steps.
 - Uses MySQL for managing friend codes.
 
 ## Requirements
@@ -51,13 +53,25 @@ mqpo=mysqlport
 - `/setstatus <status>`: Set the current status of the bot (requires Admin role).
 - `/unsetstatus`: Unset the current status of the bot (requires Admin role).
 - `/error <error_code>`: Get the error message linked with the specified error code.
-- `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
+- `/solve <error_code>`: Get the saved fix steps for an error code.
+- `/manage add <error_code> <message>`: Add a custom error code (requires staff role).
+- `/manage edit <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
+- `/manage remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).- `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
 - `/forceaddfc <user> <fc>`: Adds the users friendcode to the lists of friendcodes (requires Admin role).
 - `/getfc <user>`: Gets the friend code of the specified user.
 
 ## Database Management
 
-The bot uses a SQLite database to store error codes and their corresponding messages. The database is created and populated automatically when the bot starts. 
+Built-in error messages live in `errors.py`. Descriptions and fixes are also read from the wmerrorcheck API (`https://api.idkwhereisthis.name/api/wmerrorcheck/error_list.json`, `{"<code>": {"description": ..., "fix": ...}}`, cached for 5 minutes). Lookup order: local custom codes and fixes > remote API > `errors.py`. If the API is unreachable, the bot falls back to local and built-in data.
+
+The bot creates `errors.db` automatically for runtime data not yet on the API:
+
+- custom error codes added with `/manage add`
+- fix steps added or updated with `/manage edit`
+
+Staff add/edit/remove actions also POST to the wmerrorcheck upload endpoint (`UploadSOAP.php`) with the staff member's Discord ID for the whitelist. Both URLs can be overridden with the `WMERROR_LIST_URL` and `WMERROR_UPLOAD_URL` environment variables.
+
+The database is ignored by git (`*.db`).
 
 The MySQL database is to store friend codes from users. It is not automatically populated, a table with usersfc is needed, with 2 collums, one for the userid as varchar of 20 and one for their friend code as fc as a varcahr of 16.
 

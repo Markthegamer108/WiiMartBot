@@ -1,5 +1,5 @@
 discord.py
-dotenv
+python-dotenv
 requests
 colorama
-mysql.connector
+mysql-connector-python
