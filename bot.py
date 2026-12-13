@@ -61,8 +61,19 @@ client = discord.Client(intents=intents)
 
 token = os.getenv("token")
 status = os.getenv("status")
-url_status = "Unknown"
-url = "https://oss-auth.wiimart.org/"
+
+STATUS_PAGE = "https://status.wiimart.org"
+STATUS_SLUG = "wiimart"
+STATUS_TIMEOUT = 10
+MONITOR_PREFIX = "WiiMart · "
+
+STATUS_STATES = {
+    0: ":red_square: Down",
+    1: ":green_square: Up",
+    2: ":yellow_square: Pending",
+    3: ":blue_square: Maintenance",
+}
+UNKNOWN_STATE = ":grey_question: Unknown"
 
 
 def get_error_message(code):
@@ -72,23 +83,66 @@ def get_error_message(code):
         return f"{code}: Error code not found."
 
 
-def check_url(uri):
-    global url_status
+def get_status_lines():
+    config_response = requests.get(
+        f"{STATUS_PAGE}/api/status-page/{STATUS_SLUG}",
+        verify=True,
+        timeout=STATUS_TIMEOUT,
+    )
+    config_response.raise_for_status()
+    config = config_response.json()
+
+    heartbeat_response = requests.get(
+        f"{STATUS_PAGE}/api/status-page/heartbeat/{STATUS_SLUG}",
+        verify=True,
+        timeout=STATUS_TIMEOUT,
+    )
+    heartbeat_response.raise_for_status()
+    heartbeats = heartbeat_response.json().get("heartbeatList", {})
+
+    lines = []
+    for group in config.get("publicGroupList", []):
+        for monitor in group.get("monitorList", []):
+            monitor_id = str(monitor.get("id"))
+            name = monitor.get("name") or f"Monitor {monitor_id}"
+            if name.startswith(MONITOR_PREFIX):
+                name = name[len(MONITOR_PREFIX):]
+
+            state = UNKNOWN_STATE
+            beats = heartbeats.get(monitor_id) or []
+            if beats:
+                try:
+                    state = STATUS_STATES.get(int(beats[-1].get("status")), UNKNOWN_STATE)
+                except (TypeError, ValueError):
+                    pass
+
+            lines.append(f"WiiMart: {name} {state}")
+
+    return lines
+
+
+def get_status_message():
     try:
-        response = requests.get(uri, verify=False, timeout=10)
-        url_status = ":green_square: Up"
-    except requests.exceptions.RequestException:
-        url_status = ":red_square: Down"
+        lines = get_status_lines()
+    except (requests.exceptions.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
+        logging.warning("Could not fetch WiiMart status: %s", exc)
+        lines = ["WiiMart: Status unavailable :grey_question: Unknown"]
+
+    if not lines:
+        lines = ["WiiMart: No monitors found :grey_question: Unknown"]
+
+    if status in (None, "", "Not Set"):
+        admin_status = ":person_shrugging: Currently Unset"
+    else:
+        admin_status = status
+
+    return "\n".join(lines + [f"Admin Status: {admin_status}"])
 
 
 @bot.hybrid_command(name="status",description="Gets the status of WiiMart")
 async def statusy(ctx):
     await ctx.defer()
-    check_url(url)
-    if status == "Not Set":
-        await ctx.send(f"WiiMart Status: {url_status}\nAdmin Status: :person_shrugging: Currently Unset")
-    else:
-        await ctx.send(f"WiiMart Status: {url_status}\nAdmin Status: {status}")
+    await ctx.send(get_status_message())
 
 
 @bot.hybrid_command(name="setstatus",description="Sets the current server status to your liking")
