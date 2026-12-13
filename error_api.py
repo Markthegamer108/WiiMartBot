@@ -104,7 +104,8 @@ def upload_error(action, code, discord_id, description="", fix=""):
       "discord_id": "<staff Discord user ID, checked against the whitelist>"
     }
 
-    Expected response: JSON {"ok": true} on success.
+    Expected response: {"status": "<anything but \\"error\\">"} on success,
+    or {"status": "error", "details": "<message>"} on failure.
     The endpoint is not implemented yet, so failures are only logged.
     """
     payload = {
@@ -128,8 +129,12 @@ def upload_error(action, code, discord_id, description="", fix=""):
         logging.warning("Error upload to %s failed: %s", UPLOAD_URL, exc)
         return False
 
-    if isinstance(data, dict) and data.get("ok") is True:
-        return True
+    if not isinstance(data, dict) or "status" not in data:
+        logging.warning("Unexpected upload response: %s", data)
+        return False
 
-    logging.warning("Error upload rejected: %s", data)
-    return False
+    if data["status"] == "error":
+        logging.warning("Error upload rejected: %s", data.get("details", data))
+        return False
+
+    return True
