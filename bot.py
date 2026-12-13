@@ -11,7 +11,7 @@ from discord.ext import commands
 from mysql.connector import Error
 from dotenv import load_dotenv
 from colorama import Fore, init, Style
-from errors import error_codes
+import error_api
 import error_store
 
 init()
@@ -98,12 +98,9 @@ except sqlite3.Error as exc:
 
 
 def get_error_message(code):
-    if str(code) in error_codes:
-        return f"{code}: {error_codes[str(code)]}"
-
-    custom = error_store.get_custom_error(code)
-    if custom is not None:
-        return f"{code}: {custom}"
+    description = error_store.get_error_description(code)
+    if description is not None:
+        return f"{code}: {description}"
 
     return f"{code}: Error code not found."
 
@@ -263,8 +260,10 @@ async def manage_add_cmd(ctx, errorcode: int, *, message: str):
             ephemeral=True,
         )
     elif result == "updated":
+        error_api.upload_error("add", errorcode, ctx.author.id, description=message)
         await ctx.send(f"Updated error code {errorcode}.", ephemeral=True)
     else:
+        error_api.upload_error("add", errorcode, ctx.author.id, description=message)
         await ctx.send(f"Added error code {errorcode}.", ephemeral=True)
 
 
@@ -300,6 +299,13 @@ async def manage_edit_cmd(ctx, errorcode: int, *, fix: str):
         )
         return
 
+    error_api.upload_error(
+        "edit",
+        errorcode,
+        ctx.author.id,
+        description=error_store.get_error_description(errorcode) or "",
+        fix=fix,
+    )
     await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
 
 
@@ -331,6 +337,13 @@ async def manage_remove_cmd(ctx, errorcode: int):
             return
 
         if fix_result == "removed":
+            error_api.upload_error(
+                "edit",
+                errorcode,
+                ctx.author.id,
+                description=error_store.get_error_description(errorcode) or "",
+                fix="",
+            )
             await ctx.send(f"{errorcode} is built-in. Removed its fix steps.", ephemeral=True)
         elif fix_result == "missing":
             await ctx.send(f"{errorcode} is built-in and has no fix steps.", ephemeral=True)
@@ -338,6 +351,7 @@ async def manage_remove_cmd(ctx, errorcode: int):
             await ctx.send(f"{errorcode}: Error code not found.", ephemeral=True)
         return
 
+    error_api.upload_error("remove", errorcode, ctx.author.id)
     await ctx.send(f"Removed error code {errorcode}.", ephemeral=True)
 
 

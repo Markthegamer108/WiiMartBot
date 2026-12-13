@@ -56,17 +56,20 @@ mqpo=mysqlport
 - `/solve <error_code>`: Get the saved fix steps for an error code.
 - `/manage add <error_code> <message>`: Add a custom error code (requires staff role).
 - `/manage edit <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
-- `/manage remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).
-- `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
+- `/manage remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).- `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
 - `/forceaddfc <user> <fc>`: Adds the users friendcode to the lists of friendcodes (requires Admin role).
 - `/getfc <user>`: Gets the friend code of the specified user.
 
 ## Database Management
 
-Built-in error messages live in `errors.py`. The bot creates `errors.db` automatically for runtime data:
+Built-in error messages live in `errors.py`. Descriptions and fixes are also read from the wmerrorcheck API (`https://api.idkwhereisthis.name/api/wmerrorcheck/error_list.json`, `{"<code>": {"description": ..., "fix": ...}}`, cached for 5 minutes). Lookup order: local custom codes and fixes > remote API > `errors.py`. If the API is unreachable, the bot falls back to local and built-in data.
 
-- custom error codes added with `/add-error-code`
-- fix steps added or updated with `/edit-solve`
+The bot creates `errors.db` automatically for runtime data not yet on the API:
+
+- custom error codes added with `/manage add`
+- fix steps added or updated with `/manage edit`
+
+Staff add/edit/remove actions also POST to the wmerrorcheck upload endpoint (`UploadSOAP.php`) with the staff member's Discord ID for the whitelist. Both URLs can be overridden with the `WMERROR_LIST_URL` and `WMERROR_UPLOAD_URL` environment variables.
 
 The database is ignored by git (`*.db`).
 
