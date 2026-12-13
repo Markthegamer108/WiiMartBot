@@ -21,7 +21,14 @@ _cache_at = 0.0
 
 
 def _headers():
-    return {"User-Agent": USER_AGENT}
+    return {
+        "User-Agent": USER_AGENT,
+        "Referer": "urn:wiimart:errorcheckapi",
+        "Accept": "application/json;q=1.0,*/*;q=0.9",
+        "Accept-Charset": "UTF-8;q=1.0,*;q=0.5",
+        "Accept-Encoding": "gzip,x-gzip,identity,*;q=0.9",
+        "Save-Data": "on",
+    }
 
 
 def parse_error_list(data):
