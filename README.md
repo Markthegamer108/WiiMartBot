@@ -53,10 +53,10 @@ mqpo=mysqlport
 - `/setstatus <status>`: Set the current status of the bot (requires Admin role).
 - `/unsetstatus`: Unset the current status of the bot (requires Admin role).
 - `/error <error_code>`: Get the error message linked with the specified error code.
-- `/solve view <error_code>`: Get the saved fix steps for an error code.
-- `/solve add <error_code> <message>`: Add a custom error code (requires staff role).
-- `/solve edit <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
-- `/solve remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).
+- `/solve <error_code>`: Get the saved fix steps for an error code.
+- `/manage add <error_code> <message>`: Add a custom error code (requires staff role).
+- `/manage edit <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
+- `/manage remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).
 - `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
 - `/forceaddfc <user> <fc>`: Adds the users friendcode to the lists of friendcodes (requires Admin role).
 - `/getfc <user>`: Gets the friend code of the specified user.

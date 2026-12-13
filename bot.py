@@ -195,114 +195,122 @@ async def geterror(ctx, errorcode: int):
     await ctx.send(errormessage)
 
 
-@bot.hybrid_command(name="solve", description="View or manage error code fix steps")
-@app_commands.choices(
-    action=[
-        app_commands.Choice(name="view", value="view"),
-        app_commands.Choice(name="add", value="add"),
-        app_commands.Choice(name="edit", value="edit"),
-        app_commands.Choice(name="remove", value="remove"),
-    ]
+@bot.hybrid_command(name="solve", description="Shows fix steps for an error code")
+async def solve_cmd(ctx, errorcode: int):
+    await ctx.defer()
+
+    try:
+        solution = error_store.get_solution(errorcode)
+    except sqlite3.Error as exc:
+        logging.error("Could not read fix for %s: %s", errorcode, exc)
+        await ctx.send("Could not read fix steps.")
+        return
+
+    if solution is None:
+        if error_store.code_exists(errorcode):
+            await ctx.send(
+                f"No fix steps saved for {errorcode} yet. "
+                f"Staff can add them with /manage edit {errorcode} <fix>."
+            )
+        else:
+            await ctx.send(f"{errorcode}: Error code not found.")
+        return
+
+    await ctx.send(f"{errorcode}: {solution}")
+
+
+@bot.hybrid_group(
+    name="manage",
+    description="Staff tools for error codes",
+    invoke_without_command=True,
 )
-async def solve_cmd(ctx, action: str = "view", errorcode: int = None, *, text: str = ""):
-    action = (action or "view").strip().lower()
+@app_commands.default_permissions(manage_guild=True)
+async def manage_cmd(ctx):
+    await ctx.send(
+        "Usage: /manage add <code> <message> | /manage edit <code> <fix> | "
+        "/manage remove <code>",
+        ephemeral=True,
+    )
 
-    if action.isdigit() and errorcode is None:
-        errorcode = int(action)
-        action = "view"
 
-    if action not in ("view", "add", "edit", "remove") or errorcode is None:
-        await ctx.send(
-            "Usage: /solve view <code> | /solve add <code> <message> | "
-            "/solve edit <code> <fix> | /solve remove <code>",
-            ephemeral=True,
-        )
-        return
-
-    if action == "view":
-        await ctx.defer()
-
-        try:
-            solution = error_store.get_solution(errorcode)
-        except sqlite3.Error as exc:
-            logging.error("Could not read fix for %s: %s", errorcode, exc)
-            await ctx.send("Could not read fix steps.")
-            return
-
-        if solution is None:
-            if error_store.code_exists(errorcode):
-                await ctx.send(
-                    f"No fix steps saved for {errorcode} yet. "
-                    f"Staff can add them with /solve edit {errorcode} <fix>."
-                )
-            else:
-                await ctx.send(f"{errorcode}: Error code not found.")
-            return
-
-        await ctx.send(f"{errorcode}: {solution}")
-        return
-
+@manage_cmd.command(name="add", description="Adds an error code")
+async def manage_add_cmd(ctx, errorcode: int, *, message: str):
     if not await staff_check(ctx):
         await ctx.send("You do not have permission to manage error codes.", ephemeral=True)
         return
 
     await ctx.defer(ephemeral=True)
-    text = text.strip()
+    message = message.strip()
 
-    if action == "add":
-        if not text:
-            await ctx.send("The error message cannot be empty.", ephemeral=True)
-            return
-
-        if len(text) > 500:
-            await ctx.send("The error message is too long (max 500 characters).", ephemeral=True)
-            return
-
-        try:
-            result = error_store.add_error_code(errorcode, text, ctx.author.id)
-        except sqlite3.Error as exc:
-            logging.error("Could not save error code %s: %s", errorcode, exc)
-            await ctx.send("Could not save the error code.", ephemeral=True)
-            return
-
-        if result == "builtin":
-            await ctx.send(
-                f"{errorcode} is already in the built-in error list. "
-                f"Use /solve edit {errorcode} <fix> to add fix steps.",
-                ephemeral=True,
-            )
-        elif result == "updated":
-            await ctx.send(f"Updated error code {errorcode}.", ephemeral=True)
-        else:
-            await ctx.send(f"Added error code {errorcode}.", ephemeral=True)
+    if not message:
+        await ctx.send("The error message cannot be empty.", ephemeral=True)
         return
 
-    if action == "edit":
-        if not text:
-            await ctx.send("The fix cannot be empty.", ephemeral=True)
-            return
-
-        if len(text) > 1800:
-            await ctx.send("The fix is too long (max 1800 characters).", ephemeral=True)
-            return
-
-        try:
-            saved = error_store.set_solution(errorcode, text, ctx.author.id)
-        except sqlite3.Error as exc:
-            logging.error("Could not save fix for %s: %s", errorcode, exc)
-            await ctx.send("Could not save the fix.", ephemeral=True)
-            return
-
-        if not saved:
-            await ctx.send(
-                f"{errorcode} is not a known error code. "
-                f"Add it first with /solve add {errorcode} <message>.",
-                ephemeral=True,
-            )
-            return
-
-        await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
+    if len(message) > 500:
+        await ctx.send("The error message is too long (max 500 characters).", ephemeral=True)
         return
+
+    try:
+        result = error_store.add_error_code(errorcode, message, ctx.author.id)
+    except sqlite3.Error as exc:
+        logging.error("Could not save error code %s: %s", errorcode, exc)
+        await ctx.send("Could not save the error code.", ephemeral=True)
+        return
+
+    if result == "builtin":
+        await ctx.send(
+            f"{errorcode} is already in the built-in error list. "
+            f"Use /manage edit {errorcode} <fix> to add fix steps.",
+            ephemeral=True,
+        )
+    elif result == "updated":
+        await ctx.send(f"Updated error code {errorcode}.", ephemeral=True)
+    else:
+        await ctx.send(f"Added error code {errorcode}.", ephemeral=True)
+
+
+@manage_cmd.command(name="edit", description="Adds or updates fix steps for an error code")
+async def manage_edit_cmd(ctx, errorcode: int, *, fix: str):
+    if not await staff_check(ctx):
+        await ctx.send("You do not have permission to manage error codes.", ephemeral=True)
+        return
+
+    await ctx.defer(ephemeral=True)
+    fix = fix.strip()
+
+    if not fix:
+        await ctx.send("The fix cannot be empty.", ephemeral=True)
+        return
+
+    if len(fix) > 1800:
+        await ctx.send("The fix is too long (max 1800 characters).", ephemeral=True)
+        return
+
+    try:
+        saved = error_store.set_solution(errorcode, fix, ctx.author.id)
+    except sqlite3.Error as exc:
+        logging.error("Could not save fix for %s: %s", errorcode, exc)
+        await ctx.send("Could not save the fix.", ephemeral=True)
+        return
+
+    if not saved:
+        await ctx.send(
+            f"{errorcode} is not a known error code. "
+            f"Add it first with /manage add {errorcode} <message>.",
+            ephemeral=True,
+        )
+        return
+
+    await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
+
+
+@manage_cmd.command(name="remove", description="Removes an error code or its fix steps")
+async def manage_remove_cmd(ctx, errorcode: int):
+    if not await staff_check(ctx):
+        await ctx.send("You do not have permission to manage error codes.", ephemeral=True)
+        return
+
+    await ctx.defer(ephemeral=True)
 
     try:
         result = error_store.remove_error_code(errorcode)
