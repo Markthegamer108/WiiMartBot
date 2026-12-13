@@ -314,7 +314,7 @@ async def remove_error_code_cmd(ctx, errorcode: int):
             ephemeral=True,
         )
     else:
-        await ctx.send(f"Removed error code {errorcode} and its fix steps.", ephemeral=True)
+        await ctx.send(f"Removed error code {errorcode}.", ephemeral=True)
 
 
 @bot.hybrid_command(name="remove-solve", description="Removes fix steps for an error code")
