@@ -338,7 +338,7 @@ error_codes = {
     "205105": "(CAS) ListResultOffset cannot be greater than ListResultTotalSize",
     "205114": "Could not convert points balance to integer",
     "205124": "Cannot find sender friend code",
-    "205151": "Unknown error, usually at the 'Registering...' step. Common after restoring a NAND or with an old WAD - install the newest WAD and retry.",
+    "205151": "Double registration issue: this console is already registered with WiiMart. Contact support if you need the old registration removed.",
     "205177": "User already exists in database",
     "205623": "Trial period for that title expired, you can't download that again",
     "205644": "Credit cards can't be used on this console.",
