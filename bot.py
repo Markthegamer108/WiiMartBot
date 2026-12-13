@@ -1,4 +1,5 @@
 import discord
+from discord import app_commands
 import re
 import requests
 import logging
@@ -88,10 +89,6 @@ async def staff_check(ctx):
     if getattr(ctx.author.guild_permissions, "administrator", False):
         return True
     return any(role.name in STAFF_ROLES for role in getattr(ctx.author, "roles", []))
-
-
-def is_staff():
-    return commands.check(staff_check)
 
 
 try:
@@ -198,99 +195,114 @@ async def geterror(ctx, errorcode: int):
     await ctx.send(errormessage)
 
 
-@bot.hybrid_command(name="add-error-code", description="Adds an error code without editing errors.py")
-@is_staff()
-async def add_error_code_cmd(ctx, errorcode: int, *, message: str):
-    await ctx.defer(ephemeral=True)
-    message = message.strip()
+@bot.hybrid_command(name="solve", description="View or manage error code fix steps")
+@app_commands.choices(
+    action=[
+        app_commands.Choice(name="view", value="view"),
+        app_commands.Choice(name="add", value="add"),
+        app_commands.Choice(name="edit", value="edit"),
+        app_commands.Choice(name="remove", value="remove"),
+    ]
+)
+async def solve_cmd(ctx, action: str = "view", errorcode: int = None, *, text: str = ""):
+    action = (action or "view").strip().lower()
 
-    if not message:
-        await ctx.send("The error message cannot be empty.", ephemeral=True)
-        return
+    if action.isdigit() and errorcode is None:
+        errorcode = int(action)
+        action = "view"
 
-    if len(message) > 500:
-        await ctx.send("The error message is too long (max 500 characters).", ephemeral=True)
-        return
-
-    try:
-        result = error_store.add_error_code(errorcode, message, ctx.author.id)
-    except sqlite3.Error as exc:
-        logging.error("Could not save error code %s: %s", errorcode, exc)
-        await ctx.send("Could not save the error code.", ephemeral=True)
-        return
-
-    if result == "builtin":
+    if action not in ("view", "add", "edit", "remove") or errorcode is None:
         await ctx.send(
-            f"{errorcode} is already in the built-in error list. "
-            f"Use /edit-solve {errorcode} <fix> to add fix steps.",
-            ephemeral=True,
-        )
-    elif result == "updated":
-        await ctx.send(f"Updated error code {errorcode}.", ephemeral=True)
-    else:
-        await ctx.send(f"Added error code {errorcode}.", ephemeral=True)
-
-
-@bot.hybrid_command(name="edit-solve", description="Adds or updates fix steps for an error code")
-@is_staff()
-async def edit_solve_cmd(ctx, errorcode: int, *, fix: str):
-    await ctx.defer(ephemeral=True)
-    fix = fix.strip()
-
-    if not fix:
-        await ctx.send("The fix cannot be empty.", ephemeral=True)
-        return
-
-    if len(fix) > 1800:
-        await ctx.send("The fix is too long (max 1800 characters).", ephemeral=True)
-        return
-
-    try:
-        saved = error_store.set_solution(errorcode, fix, ctx.author.id)
-    except sqlite3.Error as exc:
-        logging.error("Could not save fix for %s: %s", errorcode, exc)
-        await ctx.send("Could not save the fix.", ephemeral=True)
-        return
-
-    if not saved:
-        await ctx.send(
-            f"{errorcode} is not a known error code. "
-            f"Add it first with /add-error-code {errorcode} <message>.",
+            "Usage: /solve view <code> | /solve add <code> <message> | "
+            "/solve edit <code> <fix> | /solve remove <code>",
             ephemeral=True,
         )
         return
 
-    await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
+    if action == "view":
+        await ctx.defer()
 
+        try:
+            solution = error_store.get_solution(errorcode)
+        except sqlite3.Error as exc:
+            logging.error("Could not read fix for %s: %s", errorcode, exc)
+            await ctx.send("Could not read fix steps.")
+            return
 
-@bot.hybrid_command(name="solve", description="Shows fix steps for an error code")
-async def solve_cmd(ctx, errorcode: int):
-    await ctx.defer()
+        if solution is None:
+            if error_store.code_exists(errorcode):
+                await ctx.send(
+                    f"No fix steps saved for {errorcode} yet. "
+                    f"Staff can add them with /solve edit {errorcode} <fix>."
+                )
+            else:
+                await ctx.send(f"{errorcode}: Error code not found.")
+            return
 
-    try:
-        solution = error_store.get_solution(errorcode)
-    except sqlite3.Error as exc:
-        logging.error("Could not read fix for %s: %s", errorcode, exc)
-        await ctx.send("Could not read fix steps.")
+        await ctx.send(f"{errorcode}: {solution}")
         return
 
-    if solution is None:
-        if error_store.code_exists(errorcode):
+    if not await staff_check(ctx):
+        await ctx.send("You do not have permission to manage error codes.", ephemeral=True)
+        return
+
+    await ctx.defer(ephemeral=True)
+    text = text.strip()
+
+    if action == "add":
+        if not text:
+            await ctx.send("The error message cannot be empty.", ephemeral=True)
+            return
+
+        if len(text) > 500:
+            await ctx.send("The error message is too long (max 500 characters).", ephemeral=True)
+            return
+
+        try:
+            result = error_store.add_error_code(errorcode, text, ctx.author.id)
+        except sqlite3.Error as exc:
+            logging.error("Could not save error code %s: %s", errorcode, exc)
+            await ctx.send("Could not save the error code.", ephemeral=True)
+            return
+
+        if result == "builtin":
             await ctx.send(
-                f"No fix steps saved for {errorcode} yet. "
-                f"Staff can add them with /edit-solve {errorcode} <fix>."
+                f"{errorcode} is already in the built-in error list. "
+                f"Use /solve edit {errorcode} <fix> to add fix steps.",
+                ephemeral=True,
             )
+        elif result == "updated":
+            await ctx.send(f"Updated error code {errorcode}.", ephemeral=True)
         else:
-            await ctx.send(f"{errorcode}: Error code not found.")
+            await ctx.send(f"Added error code {errorcode}.", ephemeral=True)
         return
 
-    await ctx.send(f"{errorcode}: {solution}")
+    if action == "edit":
+        if not text:
+            await ctx.send("The fix cannot be empty.", ephemeral=True)
+            return
 
+        if len(text) > 1800:
+            await ctx.send("The fix is too long (max 1800 characters).", ephemeral=True)
+            return
 
-@bot.hybrid_command(name="remove-error-code", description="Removes a custom error code and its fix steps")
-@is_staff()
-async def remove_error_code_cmd(ctx, errorcode: int):
-    await ctx.defer(ephemeral=True)
+        try:
+            saved = error_store.set_solution(errorcode, text, ctx.author.id)
+        except sqlite3.Error as exc:
+            logging.error("Could not save fix for %s: %s", errorcode, exc)
+            await ctx.send("Could not save the fix.", ephemeral=True)
+            return
+
+        if not saved:
+            await ctx.send(
+                f"{errorcode} is not a known error code. "
+                f"Add it first with /solve add {errorcode} <message>.",
+                ephemeral=True,
+            )
+            return
+
+        await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
+        return
 
     try:
         result = error_store.remove_error_code(errorcode)
@@ -299,42 +311,27 @@ async def remove_error_code_cmd(ctx, errorcode: int):
         await ctx.send("Could not remove the error code.", ephemeral=True)
         return
 
-    if result == "builtin":
-        await ctx.send(
-            f"{errorcode} is a built-in error code. "
-            f"Use /remove-solve {errorcode} to remove its fix steps.",
-            ephemeral=True,
-        )
-    elif result == "not_found":
-        await ctx.send(f"{errorcode} is not a custom error code.", ephemeral=True)
-    elif result == "removed_kept_fix":
-        await ctx.send(
-            f"Removed custom error code {errorcode}. "
-            f"Its fix steps were kept because {errorcode} is built-in.",
-            ephemeral=True,
-        )
-    else:
-        await ctx.send(f"Removed error code {errorcode}.", ephemeral=True)
-
-
-@bot.hybrid_command(name="remove-solve", description="Removes fix steps for an error code")
-@is_staff()
-async def remove_solve_cmd(ctx, errorcode: int):
-    await ctx.defer(ephemeral=True)
-
-    try:
-        result = error_store.remove_solution(errorcode)
-    except sqlite3.Error as exc:
-        logging.error("Could not remove fix for %s: %s", errorcode, exc)
-        await ctx.send("Could not remove the fix steps.", ephemeral=True)
+    if result == "not_found":
+        await ctx.send(f"{errorcode} is not a known error code.", ephemeral=True)
         return
 
-    if result == "not_found":
-        await ctx.send(f"{errorcode}: Error code not found.", ephemeral=True)
-    elif result == "missing":
-        await ctx.send(f"No fix steps saved for {errorcode}.", ephemeral=True)
-    else:
-        await ctx.send(f"Removed fix steps for {errorcode}.", ephemeral=True)
+    if result in ("builtin", "removed_kept_fix"):
+        try:
+            fix_result = error_store.remove_solution(errorcode)
+        except sqlite3.Error as exc:
+            logging.error("Could not remove fix for %s: %s", errorcode, exc)
+            await ctx.send("Could not remove the fix steps.", ephemeral=True)
+            return
+
+        if fix_result == "removed":
+            await ctx.send(f"{errorcode} is built-in. Removed its fix steps.", ephemeral=True)
+        elif fix_result == "missing":
+            await ctx.send(f"{errorcode} is built-in and has no fix steps.", ephemeral=True)
+        else:
+            await ctx.send(f"{errorcode}: Error code not found.", ephemeral=True)
+        return
+
+    await ctx.send(f"Removed error code {errorcode}.", ephemeral=True)
 
 
 @bot.hybrid_command(name="addfc", description="Adds your Wii Friend code to the list of friend codes so that others can add you")
