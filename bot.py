@@ -209,8 +209,7 @@ async def solve_cmd(ctx, errorcode: int):
     if solution is None:
         if error_store.code_exists(errorcode):
             await ctx.send(
-                f"No fix steps saved for {errorcode} yet. "
-                f"Staff can add them with /manage edit {errorcode} <fix>."
+                f"{errorcode}: No solution to this error code, it may be added soon."
             )
         else:
             await ctx.send(f"{errorcode}: Error code not found.")
