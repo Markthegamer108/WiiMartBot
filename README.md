@@ -7,9 +7,11 @@ This is a Discord bot built using the `discord.py` library that provides functio
 ## Features
 
 - Query error messages based on error codes.
+- Look up fix steps for an error code.
+- Add custom error codes and edit fix steps at runtime.
 - Set and unset the bot's status.
 - Check the status of a service.
-- Uses SQLite for storing error codes and messages.
+- Uses SQLite for custom error codes and fix steps.
 - Uses MySQL for managing friend codes.
 
 ## Requirements
@@ -51,13 +53,21 @@ mqpo=mysqlport
 - `/setstatus <status>`: Set the current status of the bot (requires Admin role).
 - `/unsetstatus`: Unset the current status of the bot (requires Admin role).
 - `/error <error_code>`: Get the error message linked with the specified error code.
+- `/solve <error_code>`: Get the saved fix steps for an error code.
+- `/edit-solve <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
+- `/add-error-code <error_code> <message>`: Add a custom error code (requires staff role).
 - `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
 - `/forceaddfc <user> <fc>`: Adds the users friendcode to the lists of friendcodes (requires Admin role).
 - `/getfc <user>`: Gets the friend code of the specified user.
 
 ## Database Management
 
-The bot uses a SQLite database to store error codes and their corresponding messages. The database is created and populated automatically when the bot starts. 
+Built-in error messages live in `errors.py`. The bot creates `errors.db` automatically for runtime data:
+
+- custom error codes added with `/add-error-code`
+- fix steps added or updated with `/edit-solve`
+
+The database is ignored by git (`*.db`).
 
 The MySQL database is to store friend codes from users. It is not automatically populated, a table with usersfc is needed, with 2 collums, one for the userid as varchar of 20 and one for their friend code as fc as a varcahr of 16.
 

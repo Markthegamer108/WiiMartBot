@@ -3,6 +3,7 @@ import re
 import requests
 import logging
 import os
+import sqlite3
 import mysql.connector
 import sys
 from discord.ext import commands
@@ -10,6 +11,7 @@ from mysql.connector import Error
 from dotenv import load_dotenv
 from colorama import Fore, init, Style
 from errors import error_codes
+import error_store
 
 init()
 
@@ -75,12 +77,38 @@ STATUS_STATES = {
 }
 UNKNOWN_STATE = ":grey_question: Unknown"
 
+STAFF_ROLES = {"Owner", "Admin", "Moderators", "Hoster"}
+
+
+async def staff_check(ctx):
+    if ctx.guild is None:
+        return False
+    if ctx.author.id == ctx.guild.owner_id:
+        return True
+    if getattr(ctx.author.guild_permissions, "administrator", False):
+        return True
+    return any(role.name in STAFF_ROLES for role in getattr(ctx.author, "roles", []))
+
+
+def is_staff():
+    return commands.check(staff_check)
+
+
+try:
+    error_store.init_db()
+except sqlite3.Error as exc:
+    logging.error("Could not prepare the error database: %s", exc)
+
 
 def get_error_message(code):
     if str(code) in error_codes:
         return f"{code}: {error_codes[str(code)]}"
-    else:
-        return f"{code}: Error code not found."
+
+    custom = error_store.get_custom_error(code)
+    if custom is not None:
+        return f"{code}: {custom}"
+
+    return f"{code}: Error code not found."
 
 
 def get_status_lines():
@@ -168,6 +196,95 @@ async def geterror(ctx, errorcode: int):
     except ValueError:
         errormessage = "Error Code was not found."
     await ctx.send(errormessage)
+
+
+@bot.hybrid_command(name="add-error-code", description="Adds an error code without editing errors.py")
+@is_staff()
+async def add_error_code_cmd(ctx, errorcode: int, message: str):
+    await ctx.defer(ephemeral=True)
+    message = message.strip()
+
+    if not message:
+        await ctx.send("The error message cannot be empty.", ephemeral=True)
+        return
+
+    if len(message) > 500:
+        await ctx.send("The error message is too long (max 500 characters).", ephemeral=True)
+        return
+
+    try:
+        result = error_store.add_error_code(errorcode, message, ctx.author.id)
+    except sqlite3.Error as exc:
+        logging.error("Could not save error code %s: %s", errorcode, exc)
+        await ctx.send("Could not save the error code.", ephemeral=True)
+        return
+
+    if result == "builtin":
+        await ctx.send(
+            f"{errorcode} is already in the built-in error list. "
+            f"Use /edit-solve {errorcode} <fix> to add fix steps.",
+            ephemeral=True,
+        )
+    elif result == "updated":
+        await ctx.send(f"Updated error code {errorcode}.", ephemeral=True)
+    else:
+        await ctx.send(f"Added error code {errorcode}.", ephemeral=True)
+
+
+@bot.hybrid_command(name="edit-solve", description="Adds or updates fix steps for an error code")
+@is_staff()
+async def edit_solve_cmd(ctx, errorcode: int, fix: str):
+    await ctx.defer(ephemeral=True)
+    fix = fix.strip()
+
+    if not fix:
+        await ctx.send("The fix cannot be empty.", ephemeral=True)
+        return
+
+    if len(fix) > 1800:
+        await ctx.send("The fix is too long (max 1800 characters).", ephemeral=True)
+        return
+
+    try:
+        saved = error_store.set_solution(errorcode, fix, ctx.author.id)
+    except sqlite3.Error as exc:
+        logging.error("Could not save fix for %s: %s", errorcode, exc)
+        await ctx.send("Could not save the fix.", ephemeral=True)
+        return
+
+    if not saved:
+        await ctx.send(
+            f"{errorcode} is not a known error code. "
+            f"Add it first with /add-error-code {errorcode} <message>.",
+            ephemeral=True,
+        )
+        return
+
+    await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
+
+
+@bot.hybrid_command(name="solve", description="Shows fix steps for an error code")
+async def solve_cmd(ctx, errorcode: int):
+    await ctx.defer()
+
+    try:
+        solution = error_store.get_solution(errorcode)
+    except sqlite3.Error as exc:
+        logging.error("Could not read fix for %s: %s", errorcode, exc)
+        await ctx.send("Could not read fix steps.")
+        return
+
+    if solution is None:
+        if error_store.code_exists(errorcode):
+            await ctx.send(
+                f"No fix steps saved for {errorcode} yet. "
+                f"Staff can add them with /edit-solve {errorcode} <fix>."
+            )
+        else:
+            await ctx.send(f"{errorcode}: Error code not found.")
+        return
+
+    await ctx.send(f"{errorcode}: {solution}")
 
 
 @bot.hybrid_command(name="addfc", description="Adds your Wii Friend code to the list of friend codes so that others can add you")
