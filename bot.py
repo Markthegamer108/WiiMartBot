@@ -1,3 +1,4 @@
+import asyncio
 import discord
 from discord import app_commands
 import re
@@ -105,6 +106,26 @@ def get_error_message(code):
     return f"{code}: Error code not found."
 
 
+def _solve_lookup(errorcode):
+    solution = error_store.get_solution(errorcode)
+    if solution is not None:
+        return solution, True
+    return None, error_store.code_exists(errorcode)
+
+
+def _remove_fix_lookup(errorcode):
+    result = error_store.remove_solution(errorcode)
+    return (
+        result,
+        error_api.get_fix(errorcode),
+        error_store.get_error_description(errorcode),
+    )
+
+
+def _upload_in_background(*args, **kwargs):
+    asyncio.create_task(asyncio.to_thread(error_api.upload_error, *args, **kwargs))
+
+
 def get_status_lines():
     config_response = requests.get(
         f"{STATUS_PAGE}/api/status-page/{STATUS_SLUG}",
@@ -164,7 +185,7 @@ def get_status_message():
 @bot.hybrid_command(name="status",description="Gets the status of WiiMart")
 async def statusy(ctx):
     await ctx.defer()
-    await ctx.send(get_status_message())
+    await ctx.send(await asyncio.to_thread(get_status_message))
 
 
 @bot.hybrid_command(name="setstatus",description="Sets the current server status to your liking")
@@ -186,7 +207,7 @@ async def unset(ctx):
 @bot.hybrid_command(name="error", description="Gets the error message linked with the shop error code")
 async def geterror(ctx, errorcode: int):
     try:
-        errormessage = get_error_message(errorcode)
+        errormessage = await asyncio.to_thread(get_error_message, errorcode)
     except ValueError:
         errormessage = "Error Code was not found."
     await ctx.send(errormessage)
@@ -197,14 +218,14 @@ async def solve_cmd(ctx, errorcode: int):
     await ctx.defer()
 
     try:
-        solution = error_store.get_solution(errorcode)
+        solution, exists = await asyncio.to_thread(_solve_lookup, errorcode)
     except sqlite3.Error as exc:
         logging.error("Could not read fix for %s: %s", errorcode, exc)
         await ctx.send("Could not read fix steps.")
         return
 
     if solution is None:
-        if error_store.code_exists(errorcode):
+        if exists:
             await ctx.send(
                 f"{errorcode}: No solution to this error code, it may be added soon."
             )
@@ -247,7 +268,9 @@ async def manage_add_cmd(ctx, errorcode: int, *, message: str):
         return
 
     try:
-        result = error_store.add_error_code(errorcode, message, ctx.author.id)
+        result = await asyncio.to_thread(
+            error_store.add_error_code, errorcode, message, ctx.author.id
+        )
     except sqlite3.Error as exc:
         logging.error("Could not save error code %s: %s", errorcode, exc)
         await ctx.send("Could not save the error code.", ephemeral=True)
@@ -260,10 +283,10 @@ async def manage_add_cmd(ctx, errorcode: int, *, message: str):
             ephemeral=True,
         )
     elif result == "updated":
-        error_api.upload_error("add", errorcode, ctx.author.id, description=message)
+        _upload_in_background("add", errorcode, ctx.author.id, description=message)
         await ctx.send(f"Updated error code {errorcode}.", ephemeral=True)
     else:
-        error_api.upload_error("add", errorcode, ctx.author.id, description=message)
+        _upload_in_background("add", errorcode, ctx.author.id, description=message)
         await ctx.send(f"Added error code {errorcode}.", ephemeral=True)
 
 
@@ -285,7 +308,9 @@ async def manage_edit_cmd(ctx, errorcode: int, *, fix: str):
         return
 
     try:
-        saved = error_store.set_solution(errorcode, fix, ctx.author.id)
+        saved = await asyncio.to_thread(
+            error_store.set_solution, errorcode, fix, ctx.author.id
+        )
     except sqlite3.Error as exc:
         logging.error("Could not save fix for %s: %s", errorcode, exc)
         await ctx.send("Could not save the fix.", ephemeral=True)
@@ -299,11 +324,14 @@ async def manage_edit_cmd(ctx, errorcode: int, *, fix: str):
         )
         return
 
-    error_api.upload_error(
+    description = (
+        await asyncio.to_thread(error_store.get_error_description, errorcode) or ""
+    )
+    _upload_in_background(
         "edit",
         errorcode,
         ctx.author.id,
-        description=error_store.get_error_description(errorcode) or "",
+        description=description,
         fix=fix,
     )
     await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
@@ -318,7 +346,7 @@ async def manage_remove_cmd(ctx, errorcode: int):
     await ctx.defer(ephemeral=True)
 
     try:
-        result = error_store.remove_error_code(errorcode)
+        result = await asyncio.to_thread(error_store.remove_error_code, errorcode)
     except sqlite3.Error as exc:
         logging.error("Could not remove error code %s: %s", errorcode, exc)
         await ctx.send("Could not remove the error code.", ephemeral=True)
@@ -330,28 +358,47 @@ async def manage_remove_cmd(ctx, errorcode: int):
 
     if result in ("builtin", "removed_kept_fix"):
         try:
-            fix_result = error_store.remove_solution(errorcode)
+            fix_result, remote_fix, description = await asyncio.to_thread(
+                _remove_fix_lookup, errorcode
+            )
         except sqlite3.Error as exc:
             logging.error("Could not remove fix for %s: %s", errorcode, exc)
             await ctx.send("Could not remove the fix steps.", ephemeral=True)
             return
 
-        if fix_result == "removed":
-            error_api.upload_error(
+        if fix_result == "removed" or remote_fix:
+            _upload_in_background(
                 "edit",
                 errorcode,
                 ctx.author.id,
-                description=error_store.get_error_description(errorcode) or "",
+                description=description or "",
                 fix="",
             )
-            await ctx.send(f"{errorcode} is built-in. Removed its fix steps.", ephemeral=True)
+
+        if fix_result == "removed":
+            if remote_fix:
+                await ctx.send(
+                    f"{errorcode} is built-in. Removed its fix steps. "
+                    "The error API still has fix steps for this code; "
+                    "requested they be cleared.",
+                    ephemeral=True,
+                )
+            else:
+                await ctx.send(f"{errorcode} is built-in. Removed its fix steps.", ephemeral=True)
         elif fix_result == "missing":
-            await ctx.send(f"{errorcode} is built-in and has no fix steps.", ephemeral=True)
+            if remote_fix:
+                await ctx.send(
+                    f"{errorcode} is built-in. Its fix steps are managed by the error API "
+                    "and cannot be removed here yet.",
+                    ephemeral=True,
+                )
+            else:
+                await ctx.send(f"{errorcode} is built-in and has no fix steps.", ephemeral=True)
         else:
             await ctx.send(f"{errorcode}: Error code not found.", ephemeral=True)
         return
 
-    error_api.upload_error("remove", errorcode, ctx.author.id)
+    _upload_in_background("remove", errorcode, ctx.author.id)
     await ctx.send(f"Removed error code {errorcode}.", ephemeral=True)
 
 
