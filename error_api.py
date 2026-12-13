@@ -10,7 +10,7 @@ ERROR_LIST_URL = os.getenv(
 )
 UPLOAD_URL = os.getenv(
     "WMERROR_UPLOAD_URL",
-    "https://api.idkwhereisthis.name/api/wmerrorcheck/UploadSOAP.php",
+    "https://api.idkwhereisthis.name/api/wmerrorcheck/UploadSOAP",
 )
 USER_AGENT = "-"
 CACHE_TTL_SECONDS = 300
