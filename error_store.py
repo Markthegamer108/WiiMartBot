@@ -48,6 +48,61 @@ def init_db(path=None):
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS bot_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_by TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+
+
+def get_setting(key, default=None):
+    try:
+        with closing(_connect()) as conn:
+            row = conn.execute(
+                "SELECT value FROM bot_settings WHERE key = ?",
+                (str(key),),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        logging.warning("Could not read setting %s: %s", key, exc)
+        return default
+
+    return row["value"] if row else default
+
+
+def set_settings(values, user_id="system"):
+    now = _now()
+    actor = str(user_id)
+    with closing(_connect()) as conn:
+        with conn:
+            for key, value in values.items():
+                key = str(key)
+                row = conn.execute(
+                    "SELECT 1 FROM bot_settings WHERE key = ?",
+                    (key,),
+                ).fetchone()
+
+                if row:
+                    conn.execute(
+                        """
+                        UPDATE bot_settings
+                        SET value = ?, updated_by = ?, updated_at = ?
+                        WHERE key = ?
+                        """,
+                        (str(value), actor, now, key),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO bot_settings (key, value, updated_by, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (key, str(value), actor, now),
+                    )
 
 
 def get_custom_error(code):
@@ -74,7 +129,6 @@ def code_exists(code):
 
 
 def get_error_description(code):
-    """Description lookup order: local custom > remote API > built-in errors.py."""
     code = str(code)
 
     custom = get_custom_error(code)

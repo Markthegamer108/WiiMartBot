@@ -10,9 +10,12 @@ This is a Discord bot built using the `discord.py` library that provides functio
 - Look up fix steps for an error code.
 - Add custom error codes and edit fix steps at runtime.
 - Set and unset the bot's status.
-- Check the status of a service.
-- Uses SQLite for custom error codes and fix steps.
+- Check the status of a service, including whether the Wiimarty Error API is up.
+- Contributors (the purple `Contributor` role) and other staff can use `/manage`.
+- Uses SQLite for custom error codes, fix steps, and bot settings.
 - Uses MySQL for managing friend codes.
+- Writes plain-text logs to `Logs/` and removes logs not viewed in 30 days.
+- Installs itself as a background service (systemd, OpenRC, runit, or SysV init) with automatic restart.
 
 ## Requirements
 
@@ -48,26 +51,54 @@ mqpo=mysqlport
 1. **Run the bot**:
 `python bot.py`
 
+   On a normal launch the bot installs or updates its background service and
+   asks for root (via `sudo` or `pkexec`) to do so. The service is configured
+   to restart automatically if it crashes. If you want to run the bot in the
+   foreground instead (for development or testing), set
+   `WIIMARTBOT_NO_SERVICE=1`:
+
+   `WIIMARTBOT_NO_SERVICE=1 python bot.py`
+
+   After installation, check the service with `systemctl status wiimartbot`
+   (or `rc-service wiimartbot status`, `sv status wiimartbot`, or
+   `/etc/init.d/wiimartbot status`, depending on the init system).
+
 2. **Commands**:
-- `/status`: Check the current status of the service.
-- `/setstatus <status>`: Set the current status of the bot (requires Admin role).
-- `/unsetstatus`: Unset the current status of the bot (requires Admin role).
+- `/status`: Check the current status of the service and the Wiimarty Error API.
 - `/error <error_code>`: Get the error message linked with the specified error code.
 - `/solve <error_code>`: Get the saved fix steps for an error code.
 - `/manage add <error_code> <message>`: Add a custom error code (requires staff role).
 - `/manage edit <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
-- `/manage remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).- `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
+- `/manage remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).
+- `/manage admin_status set <message> [time]`: Set the admin status shown in `/status` (requires staff role). Optional `time` automatically unsets it later (e.g. `30s`, `15m`, `2h`, `3d`, `1w`, `2mo`, `1y`, `1h 30m`); omit `time` to keep it until manually unset.
+- `/manage admin_status unset`: Unset the admin status back to `:person_shrugging: Currently Unset` (requires staff role).
+- `/addfc <fc>`: Adds your friend code to the lists of friendcodes.
 - `/forceaddfc <user> <fc>`: Adds the users friendcode to the lists of friendcodes (requires Admin role).
 - `/getfc <user>`: Gets the friend code of the specified user.
 
+   Staff roles are `Owner`, `Admin`, `Moderators`, `Hoster`, and `Contributor`.
+
+## Logs
+
+The bot creates a `Logs/` folder next to `bot.py` and writes plain-text logs
+there. Log files that have not been viewed for 30 days are removed
+automatically. The log folder is ignored by git.
+
 ## Database Management
 
-Built-in error messages live in `errors.py`. Descriptions and fixes are also read from the wmerrorcheck API (`https://api.idkwhereisthis.name/api/wmerrorcheck/error_list.json`, `{"<code>": {"description": ..., "fix": ...}}`, cached for 5 minutes). Lookup order: local custom codes and fixes > remote API > `errors.py`. If the API is unreachable, the bot falls back to local and built-in data.
+Built-in error messages live in `errors.py`. Descriptions and fixes are also read from the wmerrorcheck API (`https://api.idkwhereisthis.name/api/wmerrorcheck/error_list.json`, `{"<code>": {"description": ..., "fix": ...}}`, cached for 5 minutes). Lookup order: local custom codes and fixes > remote API > `errors.py`.
+
+Requests to the API send the required `Referer: urn:wiimart:errorcheckapi` header. If the API cannot be reached, `/error`, `/solve`, and the error-management parts of `/manage` reply with:
+
+> Sorry, I couldn't access the Wiimarty error API. Please ping idkwh to resolve this.
+
+`/status`, `/manage admin_status`, and the other non-error commands keep working while the API is down.
 
 The bot creates `errors.db` automatically for runtime data not yet on the API:
 
 - custom error codes added with `/manage add`
 - fix steps added or updated with `/manage edit`
+- the admin status and optional auto-unset expiration timestamp set with `/manage admin_status set` (persisted on disk so both survive restarts, crashes, and reboots)
 
 Staff add/edit/remove actions also POST to the wmerrorcheck upload endpoint (`UploadSOAP.php`) with the staff member's Discord ID for the whitelist. Both URLs can be overridden with the `WMERROR_LIST_URL` and `WMERROR_UPLOAD_URL` environment variables.
 

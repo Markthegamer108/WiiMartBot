@@ -13,6 +13,7 @@ UPLOAD_URL = os.getenv(
     "https://api.idkwhereisthis.name/api/wmerrorcheck/UploadSOAP",
 )
 USER_AGENT = "-"
+API_REFERER = "urn:wiimart:errorcheckapi"
 CACHE_TTL_SECONDS = 300
 FETCH_TIMEOUT = 10
 
@@ -23,7 +24,7 @@ _cache_at = 0.0
 def _headers():
     return {
         "User-Agent": USER_AGENT,
-        "Referer": "urn:wiimart:errorcheckapi",
+        "Referer": API_REFERER,
         "Accept": "application/json;q=1.0,*/*;q=0.9",
         "Accept-Charset": "UTF-8;q=1.0,*;q=0.5",
         "Accept-Encoding": "gzip,x-gzip,identity,*;q=0.9",
@@ -32,11 +33,6 @@ def _headers():
 
 
 def parse_error_list(data):
-    """Parse the wmerrorcheck error list format.
-
-    Expected shape: {"<code>": {"description": "...", "fix": "..."}, ...}
-    This differs from the built-in errors.py map, which is {"<code>": "message"}.
-    """
     if not isinstance(data, dict):
         raise ValueError("error list is not a JSON object")
 
@@ -44,6 +40,7 @@ def parse_error_list(data):
     for code, entry in data.items():
         if not isinstance(entry, dict):
             continue
+
         description = entry.get("description")
         fix = entry.get("fix")
         parsed[str(code)] = {
@@ -53,68 +50,64 @@ def parse_error_list(data):
     return parsed
 
 
-def fetch_error_list():
+def fetch_error_list(timeout=None):
     response = requests.get(
         ERROR_LIST_URL,
         headers=_headers(),
-        timeout=FETCH_TIMEOUT,
+        timeout=FETCH_TIMEOUT if timeout is None else timeout,
     )
     response.raise_for_status()
     return parse_error_list(response.json())
 
 
-def get_error_list(force=False):
+def _refresh(force=False, timeout=None):
     global _cache, _cache_at
 
     now = time.monotonic()
     if not force and _cache and now - _cache_at < CACHE_TTL_SECONDS:
-        return _cache
+        return True
 
     try:
-        fetched = fetch_error_list()
+        _cache = fetch_error_list(timeout=timeout)
     except (requests.exceptions.RequestException, ValueError) as exc:
         logging.warning("Could not fetch remote error list: %s", exc)
-        return _cache
+        return False
 
-    _cache = fetched
     _cache_at = now
+    return True
+
+
+def get_error_list(force=False):
+    _refresh(force=force)
     return _cache
 
 
+def api_available(force=False, timeout=None):
+    return _refresh(force=force, timeout=timeout)
+
+
 def get_remote(code):
-    return get_error_list().get(str(code))
+    code = str(code)
+    entries = get_error_list()
+    entry = entries.get(code)
+
+    if entry is None and code.isdigit() and len(code) < 6:
+        entry = entries.get(code.zfill(6))
+
+    return entry
 
 
 def get_description(code):
     entry = get_remote(code)
-    if entry and entry["description"]:
-        return entry["description"]
-    return None
+    return entry["description"] if entry and entry["description"] else None
 
 
 def get_fix(code):
     entry = get_remote(code)
-    if entry and entry["fix"]:
-        return entry["fix"]
-    return None
+    return entry["fix"] if entry and entry["fix"] else None
 
 
 def upload_error(action, code, discord_id, description="", fix=""):
-    """Best-effort write to the wmerrorcheck upload endpoint.
-
-    POST body (JSON):
-    {
-      "action": "add" | "edit" | "remove",
-      "code": "<error code as string>",
-      "description": "<error message, used by add>",
-      "fix": "<fix steps, used by edit; \\"\\" clears a fix>",
-      "discord_id": "<staff Discord user ID, checked against the whitelist>"
-    }
-
-    Expected response: {"status": "<anything but \\"error\\">"} on success,
-    or {"status": "error", "details": "<message>"} on failure.
-    The endpoint is not implemented yet, so failures are only logged.
-    """
     payload = {
         "action": action,
         "code": str(code),
