@@ -2,6 +2,7 @@ import asyncio
 import html
 import logging
 import logging.handlers
+import math
 import os
 import re
 import shlex
@@ -97,6 +98,7 @@ DURATION_PART_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([a-z]+)", re.IGNORECASE)
 STATUS_PAGE = "https://status.wiimart.org"
 STATUS_SLUG = "wiimart"
 STATUS_TIMEOUT = 10
+STATUS_COOLDOWN_SECONDS = 20
 API_CHECK_TIMEOUT = 5
 MONITOR_PREFIX = "WiiMart · "
 
@@ -109,6 +111,21 @@ STATUS_STATES = {
 UNKNOWN_STATE = ":grey_question: Unknown"
 
 STAFF_ROLES = {"Owner", "Admin", "Moderators", "Hoster", "Contributor", "Contributer"}
+
+RATE_LIMITS = {
+    "error": 5,
+    "solve": 5,
+    "manage add": 10,
+    "manage edit": 10,
+    "manage remove": 10,
+    "manage admin_status": 10,
+    "manage admin_status set": 10,
+    "manage admin_status unset": 10,
+    "addfc": 10,
+    "getfc": 5,
+    "forceaddfc": 10,
+}
+_last_used = {}
 
 HTML_REPLACEMENTS = (
     (
@@ -236,6 +253,7 @@ bot = Bot(intents=intents)
 
 token = os.getenv("token")
 default_status = os.getenv("status")
+_status_cooldowns = {}
 
 try:
     error_store.init_db()
@@ -251,6 +269,27 @@ async def staff_check(ctx):
     if getattr(ctx.author.guild_permissions, "administrator", False):
         return True
     return any(role.name in STAFF_ROLES for role in getattr(ctx.author, "roles", []))
+
+
+async def rate_limited(ctx, bucket):
+    now = time.monotonic()
+
+    for key, seen in list(_last_used.items()):
+        if now - seen >= RATE_LIMITS[key[1]]:
+            del _last_used[key]
+
+    last = _last_used.get((ctx.author.id, bucket))
+    if last is not None and now - last < RATE_LIMITS[bucket]:
+        wait = math.ceil(RATE_LIMITS[bucket] - (now - last))
+        unit = "second" if wait == 1 else "seconds"
+        await ctx.send(
+            f"Please wait {wait} {unit} before using /{bucket} again.",
+            ephemeral=True,
+        )
+        return True
+
+    _last_used[(ctx.author.id, bucket)] = now
+    return False
 
 
 def parse_duration(value):
@@ -466,6 +505,20 @@ def get_status_message():
     )
 
 
+def status_cooldown_remaining(user_id):
+    now = time.monotonic()
+
+    for key, seen in list(_status_cooldowns.items()):
+        if now - seen >= STATUS_COOLDOWN_SECONDS:
+            del _status_cooldowns[key]
+
+    seen = _status_cooldowns.get(user_id)
+    if seen is None:
+        return 0
+
+    return max(1, round(STATUS_COOLDOWN_SECONDS - (now - seen)))
+
+
 async def ensure_error_api(ctx, *, ephemeral=False):
     if await asyncio.to_thread(
         error_api.api_available, force=True, timeout=API_CHECK_TIMEOUT
@@ -510,6 +563,16 @@ def save_friend_code(user_id, friend_code):
 
 @bot.hybrid_command(name="status", description="Gets the status of WiiMart")
 async def statusy(ctx):
+    remaining = status_cooldown_remaining(ctx.author.id)
+    if remaining:
+        unit = "second" if remaining == 1 else "seconds"
+        await ctx.send(
+            f"Please wait {remaining} {unit} before using /status again.",
+            ephemeral=True,
+        )
+        return
+
+    _status_cooldowns[ctx.author.id] = time.monotonic()
     await ctx.defer()
     await ctx.send(await asyncio.to_thread(get_status_message))
 
@@ -519,6 +582,9 @@ async def statusy(ctx):
     description="Gets the error message linked with the shop error code",
 )
 async def geterror(ctx, errorcode: int):
+    if await rate_limited(ctx, "error"):
+        return
+
     await ctx.defer()
 
     if not await ensure_error_api(ctx):
@@ -533,6 +599,9 @@ async def geterror(ctx, errorcode: int):
 
 @bot.hybrid_command(name="solve", description="Shows fix steps for an error code")
 async def solve_cmd(ctx, errorcode: int):
+    if await rate_limited(ctx, "solve"):
+        return
+
     await ctx.defer()
 
     if not await ensure_error_api(ctx):
@@ -573,6 +642,9 @@ async def manage_cmd(ctx):
 
 @manage_cmd.command(name="add", description="Adds an error code")
 async def manage_add_cmd(ctx, errorcode: int, *, message: str):
+    if await rate_limited(ctx, "manage add"):
+        return
+
     if not await staff_check(ctx):
         await ctx.send(
             "You do not have permission to manage error codes.", ephemeral=True
@@ -623,6 +695,9 @@ async def manage_add_cmd(ctx, errorcode: int, *, message: str):
     name="edit", description="Adds or updates fix steps for an error code"
 )
 async def manage_edit_cmd(ctx, errorcode: int, *, fix: str):
+    if await rate_limited(ctx, "manage edit"):
+        return
+
     if not await staff_check(ctx):
         await ctx.send(
             "You do not have permission to manage error codes.", ephemeral=True
@@ -674,6 +749,9 @@ async def manage_edit_cmd(ctx, errorcode: int, *, fix: str):
     name="remove", description="Removes an error code or its fix steps"
 )
 async def manage_remove_cmd(ctx, errorcode: int):
+    if await rate_limited(ctx, "manage remove"):
+        return
+
     if not await staff_check(ctx):
         await ctx.send(
             "You do not have permission to manage error codes.", ephemeral=True
@@ -747,6 +825,9 @@ async def manage_remove_cmd(ctx, errorcode: int):
     invoke_without_command=True,
 )
 async def manage_admin_status_group(ctx):
+    if await rate_limited(ctx, "manage admin_status"):
+        return
+
     if not await staff_check(ctx):
         await ctx.send(
             "You do not have permission to manage the admin status.", ephemeral=True
@@ -769,6 +850,9 @@ async def manage_admin_status_group(ctx):
     time="Optional duration before auto-unset (e.g. 30s, 15m, 2h, 3d, 2mo, 1y)",
 )
 async def manage_admin_status_set_cmd(ctx, message: str, time: Optional[str] = None):
+    if await rate_limited(ctx, "manage admin_status set"):
+        return
+
     if not await staff_check(ctx):
         await ctx.send(
             "You do not have permission to manage the admin status.", ephemeral=True
@@ -825,6 +909,9 @@ async def manage_admin_status_set_cmd(ctx, message: str, time: Optional[str] = N
     description="Unsets the current admin status",
 )
 async def manage_admin_status_unset_cmd(ctx):
+    if await rate_limited(ctx, "manage admin_status unset"):
+        return
+
     if not await staff_check(ctx):
         await ctx.send(
             "You do not have permission to manage the admin status.", ephemeral=True
@@ -849,6 +936,9 @@ async def manage_admin_status_unset_cmd(ctx):
     description="Adds your Wii Friend code to the list of friend codes so that others can add you",
 )
 async def addfc(ctx, fc: int):
+    if await rate_limited(ctx, "addfc"):
+        return
+
     await ctx.defer(ephemeral=True)
 
     if len(str(fc)) != 16:
@@ -867,6 +957,9 @@ async def addfc(ctx, fc: int):
 
 @bot.hybrid_command(name="getfc", description="Gets the friend code of the selected user")
 async def getfc(ctx, member: discord.Member):
+    if await rate_limited(ctx, "getfc"):
+        return
+
     await ctx.defer(ephemeral=True)
 
     connection = mysql.connector.connect(
@@ -901,6 +994,9 @@ async def getfc(ctx, member: discord.Member):
 )
 @commands.has_any_role("Owner", "Admin", "Moderators")
 async def addfcadm(ctx, user: discord.Member, fc: int):
+    if await rate_limited(ctx, "forceaddfc"):
+        return
+
     await ctx.defer(ephemeral=True)
 
     if len(str(fc)) != 16:

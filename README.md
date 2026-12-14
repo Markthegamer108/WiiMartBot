@@ -78,6 +78,10 @@ mqpo=mysqlport
 
    Staff roles are `Owner`, `Admin`, `Moderators`, `Hoster`, and `Contributor`.
 
+   Commands are rate limited per user: `/status` every 20 seconds, `/error`,
+   `/solve`, and `/getfc` every 5 seconds, and the `/manage` and friend-code
+   commands every 10 seconds.
+
 ## Logs
 
 The bot creates a `Logs/` folder next to `bot.py` and writes plain-text logs
