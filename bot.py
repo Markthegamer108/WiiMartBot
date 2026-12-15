@@ -434,7 +434,7 @@ def upload_in_background(*args, **kwargs):
 
 def get_api_status_line():
     try:
-        up = error_api.api_available(force=True, timeout=API_CHECK_TIMEOUT)
+        up = error_api.healthcheck(timeout=API_CHECK_TIMEOUT)
     except Exception as exc:
         logging.warning("Could not check the Wiimarty error API: %s", exc)
         up = False
