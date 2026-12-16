@@ -92,7 +92,7 @@ automatically. The log folder is ignored by git.
 
 Built-in error messages live in `errors.py`. Descriptions and fixes are also read from the wmerrorcheck API (`https://api.idkwhereisthis.name/api/wmerrorcheck/error_list.json`, `{"<code>": {"description": ..., "fix": ...}}`, cached for 5 minutes). Lookup order: local custom codes and fixes > remote API > `errors.py`.
 
-Requests to the API send the required `Referer: urn:wiimart:errorcheckapi` header. If the API cannot be reached, `/error`, `/solve`, and the error-management parts of `/manage` reply with:
+Requests to the API send the required `Referer: urn:wiimart:errorcheckapi` header and `User-Agent: -`. `/status` checks the error API with a HEAD request to `error_list.json?healthcheck` (HTTP 204, empty body) instead of downloading the whole error list. If the API cannot be reached, `/error`, `/solve`, and the error-management parts of `/manage` reply with:
 
 > Sorry, I couldn't access the Wiimarty error API. Please ping idkwh to resolve this.
 
@@ -104,7 +104,7 @@ The bot creates `errors.db` automatically for runtime data not yet on the API:
 - fix steps added or updated with `/manage edit`
 - the admin status and optional auto-unset expiration timestamp set with `/manage admin_status set` (persisted on disk so both survive restarts, crashes, and reboots)
 
-Staff add/edit/remove actions also POST to the wmerrorcheck upload endpoint (`UploadSOAP.php`) with the staff member's Discord ID for the whitelist. Both URLs can be overridden with the `WMERROR_LIST_URL` and `WMERROR_UPLOAD_URL` environment variables.
+Staff add/edit/remove actions also POST to the wmerrorcheck upload endpoint (`UploadSOAP`) with the staff member's Discord ID for the whitelist. Both URLs can be overridden with the `WMERROR_LIST_URL` and `WMERROR_UPLOAD_URL` environment variables.
 
 The database is ignored by git (`*.db`).
 
