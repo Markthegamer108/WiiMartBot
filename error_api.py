@@ -82,6 +82,24 @@ def get_error_list(force=False):
     return _cache
 
 
+def healthcheck(timeout=None):
+    separator = "&" if "?" in ERROR_LIST_URL else "?"
+    try:
+        response = requests.head(
+            f"{ERROR_LIST_URL}{separator}healthcheck",
+            headers=_headers(),
+            timeout=FETCH_TIMEOUT if timeout is None else timeout,
+        )
+    except requests.exceptions.RequestException as exc:
+        logging.warning("Error API healthcheck failed: %s", exc)
+        return False
+
+    if not 200 <= response.status_code < 300:
+        logging.warning("Error API healthcheck returned HTTP %s", response.status_code)
+        return False
+    return True
+
+
 def api_available(force=False, timeout=None):
     return _refresh(force=force, timeout=timeout)
 
