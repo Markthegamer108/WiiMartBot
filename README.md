@@ -69,6 +69,7 @@ mqpo=mysqlport
 - `/solve <error_code>`: Get the saved fix steps for an error code.
 - `/manage add <error_code> <message>`: Add a custom error code (requires staff role).
 - `/manage edit <error_code> <fix>`: Add or update fix steps for an error code (requires staff role).
+- `/manage edit_description <error_code> <description>`: Change the description of an error code, its fix steps stay the same (requires staff role).
 - `/manage remove <error_code>`: Remove a custom code and its fix, or remove a built-in code's fix (requires staff role).
 - `/manage admin_status set <message> [time]`: Set the admin status shown in `/status` (requires staff role). Optional `time` automatically unsets it later (e.g. `30s`, `15m`, `2h`, `3d`, `1w`, `2mo`, `1y`, `1h 30m`); omit `time` to keep it until manually unset.
 - `/manage admin_status unset`: Unset the admin status back to `:person_shrugging: Currently Unset` (requires staff role).
@@ -101,6 +102,7 @@ Requests to the API send the required `Referer: urn:wiimart:errorcheckapi` heade
 The bot creates `errors.db` automatically for runtime data not yet on the API:
 
 - custom error codes added with `/manage add`
+- descriptions changed with `/manage edit_description`
 - fix steps added or updated with `/manage edit`
 - the admin status and optional auto-unset expiration timestamp set with `/manage admin_status set` (persisted on disk so both survive restarts, crashes, and reboots)
 

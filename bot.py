@@ -117,6 +117,7 @@ RATE_LIMITS = {
     "solve": 5,
     "manage add": 10,
     "manage edit": 10,
+    "manage edit_description": 10,
     "manage remove": 10,
     "manage admin_status": 10,
     "manage admin_status set": 10,
@@ -428,6 +429,14 @@ def remove_fix_lookup(errorcode):
     )
 
 
+def upload_description(errorcode, description, user_id):
+    remote = error_api.get_remote(errorcode)
+    fix = remote["fix"] if remote else error_store.get_solution(errorcode)
+    return error_api.upload_error(
+        "edit", errorcode, user_id, description=description, fix=fix or ""
+    )
+
+
 def upload_in_background(*args, **kwargs):
     asyncio.create_task(asyncio.to_thread(error_api.upload_error, *args, **kwargs))
 
@@ -634,7 +643,8 @@ async def solve_cmd(ctx, errorcode: int):
 async def manage_cmd(ctx):
     await ctx.send(
         "Usage: /manage add <code> <message> | /manage edit <code> <fix> | "
-        "/manage remove <code> | /manage admin_status set <message> [time] | "
+        "/manage edit_description <code> <description> | /manage remove <code> | "
+        "/manage admin_status set <message> [time] | "
         "/manage admin_status unset",
         ephemeral=True,
     )
@@ -680,7 +690,8 @@ async def manage_add_cmd(ctx, errorcode: int, *, message: str):
     if result == "builtin":
         await ctx.send(
             f"{errorcode} is already in the built-in error list. "
-            f"Use /manage edit {errorcode} <fix> to add fix steps.",
+            f"Use /manage edit {errorcode} <fix> to add fix steps or "
+            f"/manage edit_description {errorcode} <description> to change the message.",
             ephemeral=True,
         )
     elif result == "updated":
@@ -743,6 +754,66 @@ async def manage_edit_cmd(ctx, errorcode: int, *, fix: str):
         "edit", errorcode, ctx.author.id, description=description, fix=fix
     )
     await ctx.send(f"Saved fix steps for {errorcode}.", ephemeral=True)
+
+
+@manage_cmd.command(
+    name="edit_description", description="Changes the description of an error code"
+)
+async def manage_edit_description_cmd(ctx, errorcode: int, *, description: str):
+    if await rate_limited(ctx, "manage edit_description"):
+        return
+
+    if not await staff_check(ctx):
+        await ctx.send(
+            "You do not have permission to manage error codes.", ephemeral=True
+        )
+        return
+
+    await ctx.defer(ephemeral=True)
+
+    if not await ensure_error_api(ctx, ephemeral=True):
+        return
+
+    description = description.strip()
+
+    if not description:
+        await ctx.send("The description cannot be empty.", ephemeral=True)
+        return
+
+    if len(description) > 500:
+        await ctx.send(
+            "The description is too long (max 500 characters).", ephemeral=True
+        )
+        return
+
+    try:
+        saved = await asyncio.to_thread(
+            error_store.set_description, errorcode, description, ctx.author.id
+        )
+        if not saved:
+            await ctx.send(
+                f"{errorcode} is not a known error code. "
+                f"Add it first with /manage add {errorcode} <message>.",
+                ephemeral=True,
+            )
+            return
+
+        uploaded = await asyncio.to_thread(
+            upload_description, errorcode, description, ctx.author.id
+        )
+    except sqlite3.Error as exc:
+        logging.error("Could not save description for %s: %s", errorcode, exc)
+        await ctx.send("Could not save the description.", ephemeral=True)
+        return
+
+    if uploaded:
+        await ctx.send(f"Updated the description of {errorcode}.", ephemeral=True)
+    else:
+        await ctx.send(
+            f"Updated the description of {errorcode} in the bot, but the error API "
+            "did not accept the change.",
+            ephemeral=True,
+        )
 
 
 @manage_cmd.command(

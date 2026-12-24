@@ -175,6 +175,25 @@ def add_error_code(code, message, user_id):
             return "added"
 
 
+def set_description(code, message, user_id):
+    code = str(code)
+    if not code_exists(code):
+        return False
+
+    with closing(_connect()) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO custom_error_codes
+                    (code, message, updated_by, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (code, message, str(user_id), _now()),
+            )
+
+    return True
+
+
 def get_solution(code):
     with closing(_connect()) as conn:
         row = conn.execute(

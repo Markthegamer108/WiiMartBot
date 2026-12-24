@@ -104,15 +104,18 @@ def api_available(force=False, timeout=None):
     return _refresh(force=force, timeout=timeout)
 
 
-def get_remote(code):
+def remote_code(code):
     code = str(code)
     entries = get_error_list()
-    entry = entries.get(code)
 
-    if entry is None and code.isdigit() and len(code) < 6:
-        entry = entries.get(code.zfill(6))
+    if code not in entries and code.isdigit() and code.zfill(6) in entries:
+        return code.zfill(6)
 
-    return entry
+    return code
+
+
+def get_remote(code):
+    return get_error_list().get(remote_code(code))
 
 
 def get_description(code):
@@ -128,7 +131,7 @@ def get_fix(code):
 def upload_error(action, code, discord_id, description="", fix=""):
     payload = {
         "action": action,
-        "code": str(code),
+        "code": remote_code(code),
         "description": description,
         "fix": fix,
         "discord_id": str(discord_id),
